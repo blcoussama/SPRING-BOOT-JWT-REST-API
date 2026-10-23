@@ -1,6 +1,5 @@
 package com.cabinet.medical.dto.request;
 
-import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
@@ -9,7 +8,10 @@ import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 
-/** Prise de rendez-vous ; le patient est l'utilisateur connecté. */
+/**
+ * Prise de rendez-vous ; le patient est l'utilisateur connecté. La date future et le
+ * respect de la grille des créneaux sont vérifiés par AppointmentService (fuseau du cabinet).
+ */
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
@@ -19,7 +21,6 @@ public class CreateAppointmentRequest {
     private Long doctorId;
 
     @NotNull(message = "La date et l'heure sont obligatoires")
-    @Future(message = "La date doit être dans le futur")
     private LocalDateTime dateTime;
 
     @Size(max = 500, message = "Le motif ne peut pas dépasser 500 caractères")

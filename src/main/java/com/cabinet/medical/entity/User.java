@@ -1,187 +1,75 @@
 package com.cabinet.medical.entity;
 
-import jakarta.persistence.*;
-import jakarta.validation.constraints.*;
-import lombok.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
 import java.time.LocalDateTime;
 
 /**
- * Entité User - Représente la table "users" dans PostgreSQL
- *
- * Cette classe contient les informations communes à tous les utilisateurs
- * du système (Patient, Médecin, Administrateur).
- *
- * Relations:
- * - OneToOne avec Patient (un User peut être un Patient)
- * - OneToOne avec Doctor (un User peut être un Doctor)
+ * Compte utilisateur (patient, médecin ou administrateur). Les profils {@link Patient}
+ * et {@link Doctor} référencent ce compte ; la relation n'est pas bidirectionnelle.
  */
-@Entity // Indique à JPA que cette classe est une entité (table DB)
-@Table(name = "users") // Nom de la table dans PostgreSQL (évite mot réservé "user")
-@Data // Lombok: génère getters, setters, toString, equals, hashCode automatiquement
-@NoArgsConstructor // Lombok: constructeur vide (requis par JPA)
-@AllArgsConstructor // Lombok: constructeur avec tous les paramètres
-@Builder // Lombok: pattern Builder pour créer des instances facilement
+@Entity
+@Table(name = "users")
+@Getter
+@Setter
+@NoArgsConstructor
 public class User {
 
-    // ═══════════════════════════════════════════════════════════
-    // IDENTIFIANT UNIQUE
-    // ═══════════════════════════════════════════════════════════
+    public enum Role {
+        PATIENT, DOCTOR, ADMIN
+    }
 
-    /**
-     * Clé primaire de la table
-     * Générée automatiquement par PostgreSQL (AUTO_INCREMENT)
-     */
-    @Id // Marque ce champ comme clé primaire
-    @GeneratedValue(strategy = GenerationType.IDENTITY) // Auto-increment géré par PostgreSQL
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    // ═══════════════════════════════════════════════════════════
-    // INFORMATIONS AUTHENTIFICATION
-    // ═══════════════════════════════════════════════════════════
-
-    /**
-     * Email de l'utilisateur - Utilisé pour la connexion
-     * Doit être unique dans toute la base de données
-     */
-    @Column(nullable = false, unique = true, length = 255)
-    // nullable = false → NOT NULL en SQL
-    // unique = true → Contrainte UNIQUE en SQL
-    // length = 255 → VARCHAR(255) en SQL
-    @Email(message = "Email doit être valide") // Validation: format email
-    @NotBlank(message = "Email est obligatoire") // Validation: ne peut pas être vide
+    /** Toujours stocké en minuscules (unicité insensible à la casse). */
+    @Column(nullable = false, unique = true)
     private String email;
 
-    /**
-     * Mot de passe hashé avec BCrypt
-     * JAMAIS stocké en clair pour des raisons de sécurité
-     */
-    @Column(nullable = false, length = 255)
-    @NotBlank(message = "Password est obligatoire")
+    /** Empreinte BCrypt, jamais le mot de passe en clair. */
+    @Column(name = "password_hash", nullable = false)
     private String passwordHash;
 
-    // ═══════════════════════════════════════════════════════════
-    // INFORMATIONS PERSONNELLES
-    // ═══════════════════════════════════════════════════════════
-
-    /**
-     * Prénom de l'utilisateur
-     */
-    @Column(nullable = false, length = 100)
-    @NotBlank(message = "Prénom est obligatoire")
+    @Column(name = "first_name", nullable = false, length = 100)
     private String firstName;
 
-    /**
-     * Nom de famille de l'utilisateur
-     */
-    @Column(nullable = false, length = 100)
-    @NotBlank(message = "Nom est obligatoire")
+    @Column(name = "last_name", nullable = false, length = 100)
     private String lastName;
 
-    /**
-     * Numéro de téléphone (optionnel)
-     */
     @Column(length = 20)
     private String phone;
 
-    // ═══════════════════════════════════════════════════════════
-    // RÔLE ET PERMISSIONS
-    // ═══════════════════════════════════════════════════════════
-
-    /**
-     * Rôle de l'utilisateur dans le système
-     * Détermine les permissions et fonctionnalités accessibles
-     */
-    @Enumerated(EnumType.STRING) // Stocke "PATIENT", "DOCTOR", "ADMIN" au lieu de 0, 1, 2
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private Role role;
 
-    // ═══════════════════════════════════════════════════════════
-    // HORODATAGE (Audit)
-    // ═══════════════════════════════════════════════════════════
-
     /**
-     * Date et heure de création du compte
-     * Automatiquement rempli lors de l'insertion en base
-     */
-    @Column(nullable = false, updatable = false)
-    // updatable = false → Ne peut JAMAIS être modifié après création
-    private LocalDateTime createdAt;
-
-    /**
-     * Date et heure de la dernière connexion
-     * Mis à jour à chaque login réussi
-     */
-    private LocalDateTime lastLoginAt;
-
-    /**
-     * Version des jetons JWT de l'utilisateur : l'incrémenter (déconnexion,
-     * changement de mot de passe) invalide tous les jetons déjà émis.
+     * Version des jetons JWT : l'incrémenter (déconnexion, changement de mot de passe)
+     * invalide tous les jetons déjà émis.
      */
     @Column(name = "token_version", nullable = false)
-    @Builder.Default
-    private int tokenVersion = 0;
+    private int tokenVersion;
 
-    // ═══════════════════════════════════════════════════════════
-    // CALLBACK JPA (Lifecycle)
-    // ═══════════════════════════════════════════════════════════
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
 
-    /**
-     * Méthode appelée automatiquement AVANT l'insertion en base
-     * Initialise createdAt avec la date/heure actuelle
-     */
+    @Column(name = "last_login_at")
+    private LocalDateTime lastLoginAt;
+
     @PrePersist
-    protected void onCreate() {
+    void onCreate() {
         createdAt = LocalDateTime.now();
-    }
-
-    // ═══════════════════════════════════════════════════════════
-    // RELATIONS AVEC PATIENT ET DOCTOR (OneToOne bidirectionnelles)
-    // ═══════════════════════════════════════════════════════════
-
-    /**
-     * Relation OneToOne avec Patient (côté inverse)
-     * 
-     * mappedBy = "user" : Patient est propriétaire de la relation (a la FK)
-     * cascade = CascadeType.ALL : Toutes opérations se propagent
-     * orphanRemoval = true : Si User supprimé → Patient supprimé automatiquement
-     * 
-     * LOGIQUE CASCADE:
-     * - DELETE User → Patient supprimé automatiquement
-     * - UPDATE User → Patient mis à jour si besoin
-     * - PERSIST User → Patient persisté si nouveau
-     */
-    @OneToOne(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
-    private Patient patient;
-
-    /**
-     * Relation OneToOne avec Doctor (côté inverse)
-     * 
-     * mappedBy = "user" : Doctor est propriétaire de la relation (a la FK)
-     * cascade = CascadeType.ALL : Toutes opérations se propagent
-     * orphanRemoval = true : Si User supprimé → Doctor supprimé automatiquement
-     * 
-     * LOGIQUE CASCADE:
-     * - DELETE User → Doctor supprimé automatiquement
-     * - UPDATE User → Doctor mis à jour si besoin
-     * - PERSIST User → Doctor persisté si nouveau
-     */
-    @OneToOne(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
-    private Doctor doctor;
-
-    // ═══════════════════════════════════════════════════════════
-    // ÉNUMÉRATION ROLE
-    // ═══════════════════════════════════════════════════════════
-
-    /**
-     * Enum Role - Définit les 3 types d'utilisateurs du système
-     *
-     * PATIENT : Utilisateur patient (prend rendez-vous)
-     * DOCTOR : Médecin (gère ses disponibilités et rendez-vous)
-     * ADMIN : Administrateur/Secrétaire (gestion globale du cabinet)
-     */
-    public enum Role {
-        PATIENT, // Utilisateur patient
-        DOCTOR, // Médecin
-        ADMIN // Administrateur
     }
 }
