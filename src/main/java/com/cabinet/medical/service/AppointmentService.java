@@ -10,336 +10,142 @@ import com.cabinet.medical.exception.AppointmentConflictException;
 import com.cabinet.medical.exception.ResourceNotFoundException;
 import com.cabinet.medical.repository.AppointmentRepository;
 import com.cabinet.medical.repository.PatientRepository;
+import com.cabinet.medical.security.AuthenticatedUser;
+import org.springframework.data.domain.Sort;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.List;
-import java.util.stream.Collectors;
 
 /**
- * AppointmentService - Service de gestion des rendez-vous
- *
- * RESPONSABILITÉS:
- * - CRUD des rendez-vous (Appointments)
- * - Vérification disponibilité créneau (RG-02)
- * - Gestion des annulations avec raison
- * - Calcul des créneaux disponibles
- *
- * USE CASES:
- * - UC-P03: Patient consulter historique RDV
- * - UC-P06: Patient prendre RDV
- * - UC-P08: Patient annuler RDV
- * - UC-D03: Doctor consulter ses RDV
- * - UC-D04: Doctor voir détails RDV
- * - UC-D05: Doctor confirmer RDV
- * - UC-D06: Doctor annuler RDV
- * - UC-A09: Admin voir TOUS les RDV
- * - UC-A11: Admin annuler RDV
- *
- * RÈGLES MÉTIER:
- * - RG-02: Un seul RDV par créneau médecin
- * - RG-03: Patient peut annuler/modifier ses RDV
- * - RG-04: Doctor peut annuler/modifier ses RDV
- * - RG-05: Admin peut tout faire
+ * Règles des rendez-vous et contrôle d'accès : un patient ne voit et ne gère que ses
+ * rendez-vous, un médecin que ceux qui lui sont adressés, l'administrateur tous.
  */
 @Service
+@Transactional(readOnly = true)
 public class AppointmentService {
 
     private final AppointmentRepository appointmentRepository;
     private final PatientRepository patientRepository;
     private final DoctorService doctorService;
-    private final TimeSlotService timeSlotService;
 
-    /**
-     * Constructeur avec injection de dépendances
-     *
-     * @param appointmentRepository Repository Appointment
-     * @param patientRepository     Repository Patient
-     * @param doctorService         Service Doctor
-     * @param timeSlotService       Service TimeSlot
-     */
-    public AppointmentService(AppointmentRepository appointmentRepository,
-            PatientRepository patientRepository,
-            DoctorService doctorService,
-            TimeSlotService timeSlotService) {
+    public AppointmentService(AppointmentRepository appointmentRepository, PatientRepository patientRepository,
+            DoctorService doctorService) {
         this.appointmentRepository = appointmentRepository;
         this.patientRepository = patientRepository;
         this.doctorService = doctorService;
-        this.timeSlotService = timeSlotService;
     }
 
-    /**
-     * Créer un rendez-vous (UC-P06)
-     *
-     * FLOW:
-     * 1. Valider existence médecin
-     * 2. Valider existence patient
-     * 3. Vérifier créneau disponible (RG-02)
-     * 4. Créer Appointment (status=PENDING)
-     * 5. Retourner AppointmentResponse
-     *
-     * RÈGLES MÉTIER:
-     * - RG-02: Un seul RDV par créneau médecin
-     *
-     * @param patientId ID du patient qui prend RDV
-     * @param request   CreateAppointmentRequest
-     * @return AppointmentResponse
-     * @throws ResourceNotFoundException    si médecin ou patient non trouvé
-     * @throws AppointmentConflictException si créneau déjà pris
-     */
+    public List<AppointmentResponse> getAll() {
+        return toResponses(appointmentRepository.findAll(Sort.by(Sort.Direction.DESC, "dateTime")));
+    }
+
+    public List<AppointmentResponse> getMine(AuthenticatedUser user) {
+        if (user.isPatient()) {
+            return getByPatient(user.patientId(), user);
+        }
+        if (user.isDoctor()) {
+            return getByDoctor(user.doctorId(), user);
+        }
+        throw new AccessDeniedException("Réservé aux patients et aux médecins");
+    }
+
+    public List<AppointmentResponse> getByPatient(Long patientId, AuthenticatedUser user) {
+        boolean allowed = user.isAdmin() || (user.isPatient() && patientId.equals(user.patientId()));
+        if (!allowed) {
+            throw new AccessDeniedException("Ces rendez-vous ne vous appartiennent pas");
+        }
+        Patient patient = patientRepository.findById(patientId)
+                .orElseThrow(() -> new ResourceNotFoundException("Patient introuvable"));
+        return toResponses(appointmentRepository.findByPatientOrderByDateTimeDesc(patient));
+    }
+
+    public List<AppointmentResponse> getByDoctor(Long doctorId, AuthenticatedUser user) {
+        boolean allowed = user.isAdmin() || (user.isDoctor() && doctorId.equals(user.doctorId()));
+        if (!allowed) {
+            throw new AccessDeniedException("Ces rendez-vous ne vous appartiennent pas");
+        }
+        Doctor doctor = doctorService.getDoctorEntityById(doctorId);
+        return toResponses(appointmentRepository.findByDoctorOrderByDateTimeDesc(doctor));
+    }
+
+    public AppointmentResponse getById(Long appointmentId, AuthenticatedUser user) {
+        Appointment appointment = findAppointment(appointmentId);
+        checkParticipant(appointment, user);
+        return AppointmentResponse.from(appointment);
+    }
+
     @Transactional
-    public AppointmentResponse createAppointment(Long patientId, CreateAppointmentRequest request) {
-        // 1. Valider existence médecin
+    public AppointmentResponse create(CreateAppointmentRequest request, AuthenticatedUser user) {
+        Patient patient = patientRepository.findById(user.patientId())
+                .orElseThrow(() -> new ResourceNotFoundException("Profil patient introuvable"));
         Doctor doctor = doctorService.getDoctorEntityById(request.getDoctorId());
 
-        // 2. Valider existence patient
-        Patient patient = patientRepository.findById(patientId)
-                .orElseThrow(() -> new ResourceNotFoundException("Patient", "id", patientId));
-
-        // 3. Vérifier créneau disponible (RG-02)
-        if (!isTimeSlotAvailable(doctor, request.getDateTime())) {
-            throw new AppointmentConflictException(
-                    doctor.getUser().getFirstName() + " " + doctor.getUser().getLastName(),
-                    request.getDateTime());
+        if (appointmentRepository.existsByDoctorAndDateTime(doctor, request.getDateTime())) {
+            throw new AppointmentConflictException("Ce créneau est déjà réservé");
         }
-
-        // 4. Créer Appointment
         Appointment appointment = new Appointment();
         appointment.setPatient(patient);
         appointment.setDoctor(doctor);
         appointment.setDateTime(request.getDateTime());
         appointment.setReason(request.getReason());
         appointment.setStatus(Appointment.AppointmentStatus.PENDING);
-
-        Appointment savedAppointment = appointmentRepository.save(appointment);
-
-        // 5. Retourner AppointmentResponse
-        return AppointmentResponse.from(savedAppointment);
+        return AppointmentResponse.from(appointmentRepository.save(appointment));
     }
 
-    /**
-     * Vérifier si un créneau est disponible (RG-02)
-     *
-     * UTILISATION:
-     * Avant de créer/modifier/déplacer un RDV
-     *
-     * RÈGLE:
-     * Un médecin ne peut avoir qu'un seul RDV à une date/heure donnée
-     *
-     * @param doctor   Médecin
-     * @param dateTime Date et heure du RDV
-     * @return true si disponible, false sinon
-     */
-    private boolean isTimeSlotAvailable(Doctor doctor, LocalDateTime dateTime) {
-        return !appointmentRepository.existsByDoctorAndDateTime(doctor, dateTime);
-    }
-
-
-    /**
-     * Obtenir tous les RDV d'un patient (UC-P03)
-     *
-     * @param patientId ID du patient
-     * @return List<AppointmentResponse>
-     * @throws ResourceNotFoundException si patient non trouvé
-     */
-    public List<AppointmentResponse> getAppointmentsByPatient(Long patientId) {
-        Patient patient = patientRepository.findById(patientId)
-                .orElseThrow(() -> new ResourceNotFoundException("Patient", "id", patientId));
-
-        return appointmentRepository.findByPatient(patient)
-                .stream()
-                .map(AppointmentResponse::from)
-                .collect(Collectors.toList());
-    }
-
-    /**
-     * Obtenir tous les RDV d'un médecin (UC-D03)
-     *
-     * @param doctorId ID du médecin
-     * @return List<AppointmentResponse>
-     * @throws ResourceNotFoundException si médecin non trouvé
-     */
-    public List<AppointmentResponse> getAppointmentsByDoctor(Long doctorId) {
-        Doctor doctor = doctorService.getDoctorEntityById(doctorId);
-
-        return appointmentRepository.findByDoctor(doctor)
-                .stream()
-                .map(AppointmentResponse::from)
-                .collect(Collectors.toList());
-    }
-
-    /**
-     * Obtenir TOUS les RDV (UC-A09 - Admin uniquement)
-     *
-     * @return List<AppointmentResponse>
-     */
-    public List<AppointmentResponse> getAllAppointments() {
-        return appointmentRepository.findAll()
-                .stream()
-                .map(AppointmentResponse::from)
-                .collect(Collectors.toList());
-    }
-
-    /**
-     * Obtenir détails d'un RDV (UC-P03, UC-D04)
-     *
-     * @param appointmentId ID du RDV
-     * @return AppointmentResponse
-     * @throws ResourceNotFoundException si RDV non trouvé
-     */
-    public AppointmentResponse getAppointmentById(Long appointmentId) {
-        Appointment appointment = appointmentRepository.findById(appointmentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Rendez-vous", "id", appointmentId));
-
+    @Transactional
+    public AppointmentResponse confirm(Long appointmentId, AuthenticatedUser user) {
+        Appointment appointment = findAppointment(appointmentId);
+        boolean allowed = user.isAdmin()
+                || (user.isDoctor() && appointment.getDoctor().getId().equals(user.doctorId()));
+        if (!allowed) {
+            throw new AccessDeniedException("Seul le médecin concerné peut confirmer ce rendez-vous");
+        }
+        if (appointment.getStatus() != Appointment.AppointmentStatus.PENDING) {
+            throw new AppointmentConflictException("Seuls les rendez-vous en attente peuvent être confirmés");
+        }
+        appointment.setStatus(Appointment.AppointmentStatus.CONFIRMED);
         return AppointmentResponse.from(appointment);
     }
 
-
-    /**
-     * Confirmer un RDV (UC-D05 - Médecin confirme un RDV)
-     *
-     * FLOW:
-     * 1. Charger Appointment existant
-     * 2. Vérifier que status est PENDING
-     * 3. Update status = CONFIRMED
-     * 4. Sauvegarder
-     *
-     * @param appointmentId ID du RDV
-     * @return AppointmentResponse mis à jour
-     * @throws ResourceNotFoundException si RDV non trouvé
-     * @throws IllegalStateException si RDV déjà confirmé ou annulé
-     */
     @Transactional
-    public AppointmentResponse confirmAppointment(Long appointmentId) {
-        // 1. Charger Appointment existant
-        Appointment appointment = appointmentRepository.findById(appointmentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Rendez-vous", "id", appointmentId));
+    public AppointmentResponse cancel(Long appointmentId, CancelAppointmentRequest request,
+            AuthenticatedUser user) {
+        Appointment appointment = findAppointment(appointmentId);
+        checkParticipant(appointment, user);
 
-        // 2. Vérifier que le RDV est PENDING
-        if (appointment.getStatus() != Appointment.AppointmentStatus.PENDING) {
-            throw new IllegalStateException("Seuls les rendez-vous en attente peuvent être confirmés");
-        }
-
-        // 3. Update status = CONFIRMED
-        appointment.setStatus(Appointment.AppointmentStatus.CONFIRMED);
-
-        // 4. Forcer la mise à jour de updatedAt
-        appointment.setUpdatedAt(LocalDateTime.now());
-
-        // 5. Sauvegarder
-        Appointment confirmed = appointmentRepository.save(appointment);
-
-        // 6. Retourner AppointmentResponse
-        return AppointmentResponse.from(confirmed);
-    }
-
-    /**
-     * Annuler un RDV (UC-P08, UC-D06, UC-A11)
-     *
-     * FLOW:
-     * 1. Charger Appointment existant
-     * 2. Update status = CANCELLED
-     * 3. Update cancelledBy (PATIENT/DOCTOR/ADMIN)
-     * 4. Update cancellationReason
-     * 5. Sauvegarder
-     *
-     * @param appointmentId ID du RDV
-     * @param request       CancelAppointmentRequest
-     * @param cancelledBy   Qui annule (PATIENT/DOCTOR/ADMIN)
-     * @throws ResourceNotFoundException si RDV non trouvé
-     */
-    @Transactional
-    public void cancelAppointment(Long appointmentId,
-            CancelAppointmentRequest request,
-            Appointment.CancelledBy cancelledBy) {
-        // 1. Charger Appointment existant
-        Appointment appointment = appointmentRepository.findById(appointmentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Rendez-vous", "id", appointmentId));
-
-        // 2. Update status
         appointment.setStatus(Appointment.AppointmentStatus.CANCELLED);
+        appointment.setCancelledBy(cancelledByFor(user));
+        appointment.setCancellationReason(request != null ? request.getCancellationReason() : null);
+        return AppointmentResponse.from(appointment);
+    }
 
-        // 3. Update cancelledBy
-        appointment.setCancelledBy(cancelledBy);
+    /** Le rôle de l'utilisateur connecté détermine qui a annulé : le client ne le choisit plus. */
+    private static Appointment.CancelledBy cancelledByFor(AuthenticatedUser user) {
+        return switch (user.role()) {
+            case PATIENT -> Appointment.CancelledBy.PATIENT;
+            case DOCTOR -> Appointment.CancelledBy.DOCTOR;
+            case ADMIN -> Appointment.CancelledBy.ADMIN;
+        };
+    }
 
-        // 4. Update cancellationReason
-        if (request.getCancellationReason() != null) {
-            appointment.setCancellationReason(request.getCancellationReason());
+    /** Autorise le patient du rendez-vous, son médecin et l'administrateur. */
+    private static void checkParticipant(Appointment appointment, AuthenticatedUser user) {
+        boolean allowed = user.isAdmin()
+                || (user.isPatient() && appointment.getPatient().getId().equals(user.patientId()))
+                || (user.isDoctor() && appointment.getDoctor().getId().equals(user.doctorId()));
+        if (!allowed) {
+            throw new AccessDeniedException("Ce rendez-vous ne vous concerne pas");
         }
-
-        // 🔧 FIX: Forcer la mise à jour de updatedAt
-        appointment.setUpdatedAt(LocalDateTime.now());
-
-        // 5. Sauvegarder
-        appointmentRepository.save(appointment);
     }
 
-    /**
-     * Obtenir les heures disponibles pour une date (UC-P05)
-     *
-     * ⭐ RÉSOUT LE TODO DE TIMESLOTSERVICE
-     *
-     * FLOW:
-     * 1. Appeler TimeSlotService.getAvailableTimesForDate()
-     * 2. Charger RDV existants du médecin pour cette date
-     * 3. Filtrer heures déjà prises (RG-02)
-     * 4. Retourner heures disponibles
-     *
-     * @param doctorId ID du médecin
-     * @param date     Date pour laquelle chercher les créneaux
-     * @return List<LocalTime> heures disponibles
-     * @throws ResourceNotFoundException si médecin non trouvé
-     */
-    public List<LocalTime> getAvailableTimesForDate(Long doctorId, LocalDate date) {
-        // 1. Obtenir toutes les heures possibles depuis TimeSlotService
-        List<LocalTime> allPossibleTimes = timeSlotService.getAvailableTimesForDate(doctorId, date);
-
-        // 2. Charger RDV existants du médecin pour cette date
-        Doctor doctor = doctorService.getDoctorEntityById(doctorId);
-
-        LocalDateTime startOfDay = date.atStartOfDay();
-        LocalDateTime endOfDay = date.atTime(23, 59, 59);
-
-        List<Appointment> existingAppointments = appointmentRepository.findByDoctorAndDateTimeBetween(doctor,
-                startOfDay, endOfDay);
-
-        // 3. Extraire heures déjà prises
-        List<LocalTime> takenTimes = existingAppointments.stream()
-                .filter(apt -> apt.getStatus() != Appointment.AppointmentStatus.CANCELLED) // Ignorer annulés
-                .map(apt -> apt.getDateTime().toLocalTime())
-                .collect(Collectors.toList());
-
-        // 4. Filtrer et retourner heures disponibles
-        return allPossibleTimes.stream()
-                .filter(time -> !takenTimes.contains(time))
-                .collect(Collectors.toList());
+    private Appointment findAppointment(Long appointmentId) {
+        return appointmentRepository.findById(appointmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Rendez-vous introuvable"));
     }
 
-    /**
-     * Compter le nombre total de RDV
-     *
-     * UTILISATION:
-     * Dashboard admin (statistiques)
-     *
-     * @return Nombre total de RDV
-     */
-    public long countAppointments() {
-        return appointmentRepository.count();
-    }
-
-    /**
-     * Compter RDV par status
-     *
-     * UTILISATION:
-     * Dashboard admin (statistiques)
-     *
-     * @param status Status à compter
-     * @return Nombre de RDV avec ce status
-     */
-    public long countAppointmentsByStatus(Appointment.AppointmentStatus status) {
-        return appointmentRepository.countByStatus(status);
+    private static List<AppointmentResponse> toResponses(List<Appointment> appointments) {
+        return appointments.stream().map(AppointmentResponse::from).toList();
     }
 }
