@@ -66,7 +66,7 @@ public class AuthService {
         user.setRole(User.Role.PATIENT);
         user.setFirstName(request.getFirstName().trim());
         user.setLastName(request.getLastName().trim());
-        user.setPhone(request.getPhone());
+        user.setPhone(request.getPhone() == null || request.getPhone().isBlank() ? null : request.getPhone());
         userRepository.save(user);
 
         Patient patient = new Patient();

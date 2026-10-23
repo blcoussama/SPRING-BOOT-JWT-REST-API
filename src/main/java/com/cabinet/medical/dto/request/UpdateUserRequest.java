@@ -31,7 +31,7 @@ public class UpdateUserRequest {
     @Size(max = 100, message = "Le nom ne peut pas dépasser 100 caractères")
     private String lastName;
 
-    @Pattern(regexp = "^[0-9]{10}$", message = "Le téléphone doit contenir 10 chiffres")
+    @Pattern(regexp = "^([0-9]{10})?$", message = "Le téléphone doit contenir 10 chiffres")
     private String phone;
 
     @Size(max = 150, message = "La spécialité ne peut pas dépasser 150 caractères")

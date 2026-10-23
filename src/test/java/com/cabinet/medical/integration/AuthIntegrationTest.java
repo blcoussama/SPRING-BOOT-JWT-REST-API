@@ -46,6 +46,17 @@ class AuthIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("Inscription : téléphone facultatif (vide accepté), sinon 10 chiffres")
+    void phoneIsOptional() throws Exception {
+        MvcResult empty = perform(jsonPost("/api/auth/register", Map.of("email", "sans.tel@test.local",
+                "password", "Motdepasse1", "firstName", "A", "lastName", "B", "phone", "")), null);
+        assertThat(empty.getResponse().getStatus()).isEqualTo(201);
+        MvcResult invalid = perform(jsonPost("/api/auth/register", Map.of("email", "tel.faux@test.local",
+                "password", "Motdepasse1", "firstName", "A", "lastName", "B", "phone", "0612")), null);
+        assertThat(invalid.getResponse().getStatus()).isEqualTo(400);
+    }
+
+    @Test
     @DisplayName("Inscription : mot de passe faible refusé (400 avec détail)")
     void weakPasswordRejected() throws Exception {
         for (String weak : new String[] { "abc123", "motdepasse", "12345678" }) {
