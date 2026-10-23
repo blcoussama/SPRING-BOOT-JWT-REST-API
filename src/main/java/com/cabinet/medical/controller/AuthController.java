@@ -5,6 +5,7 @@ import com.cabinet.medical.dto.request.RegisterRequest;
 import com.cabinet.medical.dto.response.LoginResponse;
 import com.cabinet.medical.security.AuthenticatedUser;
 import com.cabinet.medical.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -37,9 +38,10 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request));
     }
 
+    /** Connexion ; limitée en nombre d'échecs par email et par adresse IP (429 au-delà). */
     @PostMapping("/login")
-    public LoginResponse login(@Valid @RequestBody LoginRequest request) {
-        return authService.login(request);
+    public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+        return authService.login(request, httpRequest.getRemoteAddr());
     }
 
     /** 200 si le jeton est valide (le filtre JWT a authentifié la requête), 401 sinon. */

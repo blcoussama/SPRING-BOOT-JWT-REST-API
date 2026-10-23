@@ -24,14 +24,4 @@ public record ErrorResponse(LocalDateTime timestamp, int status, String error, S
         return new ErrorResponse(LocalDateTime.now(), status.value(), status.getReasonPhrase(), message, path,
                 errors);
     }
-
-    /** Ancienne signature, conservée le temps de migrer le gestionnaire d'erreurs. */
-    public static ErrorResponse of(int status, String error, String message, String path) {
-        return new ErrorResponse(LocalDateTime.now(), status, error, message, path, null);
-    }
-
-    /** Ancienne signature, conservée le temps de migrer le gestionnaire d'erreurs. */
-    public static ErrorResponse of(int status, String error, String message, String path, List<String> errors) {
-        return new ErrorResponse(LocalDateTime.now(), status, error, message, path, errors);
-    }
 }

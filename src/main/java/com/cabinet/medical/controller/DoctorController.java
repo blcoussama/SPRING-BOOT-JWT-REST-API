@@ -2,11 +2,13 @@ package com.cabinet.medical.controller;
 
 import com.cabinet.medical.dto.response.DoctorResponse;
 import com.cabinet.medical.service.DoctorService;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+/** Annuaire public des médecins (données réduites, voir {@link DoctorResponse}). */
 @RestController
 @RequestMapping("/api/doctors")
 public class DoctorController {
@@ -17,16 +19,8 @@ public class DoctorController {
         this.doctorService = doctorService;
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // CONSULTATION MÉDECINS
-    // ═══════════════════════════════════════════════════════════
-
-    /**
-     * Lister tous les médecins (UC-P04)
-     */
     @GetMapping
-    public ResponseEntity<List<DoctorResponse>> getAllDoctors() {
-        List<DoctorResponse> doctors = doctorService.getAllDoctors();
-        return ResponseEntity.ok(doctors);
+    public List<DoctorResponse> getAllDoctors() {
+        return doctorService.getAllDoctors();
     }
 }

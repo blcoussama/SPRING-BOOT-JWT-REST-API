@@ -1,5 +1,6 @@
 package com.cabinet.medical.dto.request;
 
+import com.cabinet.medical.validation.StrongPassword;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -8,100 +9,31 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/**
- * CreateUserRequest - DTO pour créer un utilisateur (Admin uniquement)
- *
- * UTILISATION:
- * - UC-A04: Admin crée un patient
- * - UC-A05: Admin crée un médecin
- * - Admin peut aussi créer un admin
- *
- * ENDPOINTS:
- * POST /api/admin/users/patient
- * POST /api/admin/users/doctor
- * POST /api/admin/users/admin
- *
- * DIFFÉRENCE AVEC RegisterRequest:
- * - RegisterRequest: Patient s'inscrit lui-même (public)
- * - CreateUserRequest: Admin crée n'importe quel utilisateur (protégé)
- *
- * VALIDATION:
- * - Email unique
- * - Password minimum 6 caractères
- * - Specialty obligatoire SI role=DOCTOR
- *
- * EXEMPLE JSON (créer médecin):
- * {
- * "email": "martin@cabinet.com",
- * "password": "***REMOVED***",
- * "firstName": "Martin",
- * "lastName": "Durand",
- * "phone": "0612345678",
- * "specialty": "Cardiologue"
- * }
- *
- * EXEMPLE JSON (créer patient):
- * {
- * "email": "marie@gmail.com",
- * "password": "***REMOVED***",
- * "firstName": "Marie",
- * "lastName": "Martin",
- * "phone": "0698765432",
- * "specialty": null
- * }
- */
+/** Création d'un patient ou d'un médecin par l'administrateur ({@code specialty} : médecins). */
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 public class CreateUserRequest {
 
-    /**
-     * Email de l'utilisateur (login)
-     */
     @NotBlank(message = "L'email est obligatoire")
     @Email(message = "Format d'email invalide")
+    @Size(max = 255, message = "L'email ne peut pas dépasser 255 caractères")
     private String email;
 
-    /**
-     * Mot de passe en clair
-     * Sera hashé en BCrypt côté Backend
-     */
-    @NotBlank(message = "Le mot de passe est obligatoire")
-    @Size(min = 6, message = "Le mot de passe doit contenir au moins 6 caractères")
+    @StrongPassword
     private String password;
 
-    /**
-     * Prénom
-     */
     @NotBlank(message = "Le prénom est obligatoire")
+    @Size(max = 100, message = "Le prénom ne peut pas dépasser 100 caractères")
     private String firstName;
 
-    /**
-     * Nom
-     */
     @NotBlank(message = "Le nom est obligatoire")
+    @Size(max = 100, message = "Le nom ne peut pas dépasser 100 caractères")
     private String lastName;
 
-    /**
-     * Téléphone (optionnel)
-     * Format: 10 chiffres
-     */
     @Pattern(regexp = "^[0-9]{10}$", message = "Le téléphone doit contenir 10 chiffres")
     private String phone;
 
-    /**
-     * Spécialité du médecin (optionnel)
-     *
-     * UTILISATION:
-     * - Obligatoire si Admin crée un DOCTOR
-     * - null si Admin crée un PATIENT ou ADMIN
-     *
-     * EXEMPLES:
-     * - "Cardiologue"
-     * - "Pédiatre"
-     * - "Généraliste"
-     * - "Dermatologue"
-     * - null (si patient)
-     */
+    @Size(max = 150, message = "La spécialité ne peut pas dépasser 150 caractères")
     private String specialty;
 }

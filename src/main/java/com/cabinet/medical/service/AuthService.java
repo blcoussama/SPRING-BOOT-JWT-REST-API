@@ -14,6 +14,7 @@ import com.cabinet.medical.repository.PatientRepository;
 import com.cabinet.medical.repository.UserRepository;
 import com.cabinet.medical.security.AuthenticatedUser;
 import com.cabinet.medical.security.JwtService;
+import com.cabinet.medical.security.LoginAttemptService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +34,7 @@ public class AuthService {
     private final DoctorRepository doctorRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final LoginAttemptService loginAttemptService;
     private final Clock clock;
 
     /** Empreinte factice comparée quand l'email est inconnu : même temps de réponse qu'un mauvais mot de passe. */
@@ -40,12 +42,13 @@ public class AuthService {
 
     public AuthService(UserRepository userRepository, PatientRepository patientRepository,
             DoctorRepository doctorRepository, PasswordEncoder passwordEncoder, JwtService jwtService,
-            Clock clock) {
+            LoginAttemptService loginAttemptService, Clock clock) {
         this.userRepository = userRepository;
         this.patientRepository = patientRepository;
         this.doctorRepository = doctorRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.loginAttemptService = loginAttemptService;
         this.clock = clock;
         this.dummyPasswordHash = passwordEncoder.encode("timing-equalizer-not-a-real-password");
     }
@@ -73,17 +76,23 @@ public class AuthService {
         return toLoginResponse(user, patient.getId(), null);
     }
 
+    /**
+     * Connexion. Après trop d'échecs pour cet email ou cette IP, répond 429 sans même
+     * vérifier le mot de passe (voir {@link LoginAttemptService}).
+     */
     @Transactional
-    public LoginResponse login(LoginRequest request) {
+    public LoginResponse login(LoginRequest request, String clientIp) {
         String email = normalizeEmail(request.getEmail());
+        loginAttemptService.checkAllowed(email, clientIp);
+
         User user = userRepository.findByEmail(email).orElse(null);
-        if (user == null) {
-            passwordEncoder.matches(request.getPassword(), dummyPasswordHash);
+        String hash = user != null ? user.getPasswordHash() : dummyPasswordHash;
+        boolean passwordMatches = passwordEncoder.matches(request.getPassword(), hash);
+        if (user == null || !passwordMatches) {
+            loginAttemptService.recordFailure(email, clientIp);
             throw new InvalidCredentialsException();
         }
-        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
-            throw new InvalidCredentialsException();
-        }
+        loginAttemptService.recordSuccess(email);
         user.setLastLoginAt(LocalDateTime.now(clock));
 
         Long patientId = null;
