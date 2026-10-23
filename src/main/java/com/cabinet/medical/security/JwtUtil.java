@@ -2,7 +2,6 @@ package com.cabinet.medical.security;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -120,11 +119,11 @@ public class JwtUtil {
         Date expiryDate = new Date(now.getTime() + jwtExpirationMs);
 
         return Jwts.builder()
-                .setClaims(claims) // Données personnalisées
-                .setSubject(subject) // Email utilisateur
-                .setIssuedAt(now) // Date de création
-                .setExpiration(expiryDate) // Date d'expiration
-                .signWith(getSigningKey(), SignatureAlgorithm.HS256) // Signature
+                .claims(claims) // Données personnalisées
+                .subject(subject) // Email utilisateur
+                .issuedAt(now) // Date de création
+                .expiration(expiryDate) // Date d'expiration
+                .signWith(getSigningKey(), Jwts.SIG.HS256) // Signature
                 .compact();
     }
 
@@ -239,11 +238,11 @@ public class JwtUtil {
      * @return Tous les claims du token
      */
     private Claims extractAllClaims(String token) {
-        return Jwts.parserBuilder()
-                .setSigningKey(getSigningKey())
+        return Jwts.parser()
+                .verifyWith(getSigningKey())
                 .build()
-                .parseClaimsJws(token)
-                .getBody();
+                .parseSignedClaims(token)
+                .getPayload();
     }
 
     // ═══════════════════════════════════════════════════════════
