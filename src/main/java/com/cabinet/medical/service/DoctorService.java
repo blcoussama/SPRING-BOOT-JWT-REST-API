@@ -33,8 +33,4 @@ public class DoctorService {
         return doctorRepository.findById(doctorId)
                 .orElseThrow(() -> new ResourceNotFoundException("Médecin introuvable"));
     }
-
-    public long countDoctors() {
-        return doctorRepository.count();
-    }
 }
