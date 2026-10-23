@@ -113,6 +113,14 @@ public class User {
      */
     private LocalDateTime lastLoginAt;
 
+    /**
+     * Version des jetons JWT de l'utilisateur : l'incrémenter (déconnexion,
+     * changement de mot de passe) invalide tous les jetons déjà émis.
+     */
+    @Column(name = "token_version", nullable = false)
+    @Builder.Default
+    private int tokenVersion = 0;
+
     // ═══════════════════════════════════════════════════════════
     // CALLBACK JPA (Lifecycle)
     // ═══════════════════════════════════════════════════════════
