@@ -1,0 +1,38 @@
+# Lancement local complet : PostgreSQL + API.
+#   DB_PASSWORD=... JWT_SECRET=... ADMIN_EMAIL=... ADMIN_PASSWORD=... docker compose up --build
+# (ou placer ces variables dans un fichier .env à côté de ce fichier, jamais versionné)
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: cabinet_medical
+      POSTGRES_USER: cabinet
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Définissez DB_PASSWORD (voir README)}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cabinet -d cabinet_medical"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://db:5432/cabinet_medical
+      DB_USERNAME: cabinet
+      DB_PASSWORD: ${DB_PASSWORD:?Définissez DB_PASSWORD (voir README)}
+      JWT_SECRET: ${JWT_SECRET:?Définissez JWT_SECRET (openssl rand -base64 48)}
+      JWT_EXPIRATION: ${JWT_EXPIRATION:-1h}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Africa/Casablanca}
+    ports:
+      - "${API_PORT:-8080}:8080"
+
+volumes:
+  db-data:
