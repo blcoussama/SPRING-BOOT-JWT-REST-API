@@ -1,7 +1,7 @@
 # Vulnérabilités connues acceptées temporairement (audit des dépendances : osv-scanner, CI).
 # Spring Framework 6.2.19 est la dernière version open source de la ligne 6.2 (Spring Boot 3.5.x) ;
-# les correctifs ne sont publiés qu'en 7.0.9 (Spring Boot 4). Les deux failles visent des
-# fonctionnalités que l'API n'utilise pas. À lever lors de la migration vers Spring Boot 4.
+# les correctifs ne sont publiés qu'en 7.0.9 (Spring Boot 4). Les failles ignorées visent des
+# fonctionnalités que l'API n'utilise pas (voir chaque motif). À lever lors de la migration vers Spring Boot 4.
 
 [[IgnoredVulns]]
 id = "GHSA-j9f9-w8pj-32f8"
@@ -12,3 +12,43 @@ reason = "CVE-2026-47890 : rendu de fragments en Server-Sent Events, non utilis�
 id = "GHSA-pc63-qcmh-9cmg"
 ignoreUntil = 2027-04-30
 reason = "CVE-2026-47884 : XsltView, non utilisée (aucune vue côté serveur)"
+
+[[IgnoredVulns]]
+id = "GHSA-qrf8-rpgm-gx6r"
+ignoreUntil = 2027-04-30
+reason = "Contournement via EndpointRequest / PathRequest, non utilisés (règles par chemins explicites, actuator limité à health)"
+
+[[IgnoredVulns]]
+id = "GHSA-j78m-9g88-c867"
+ignoreUntil = 2027-04-30
+reason = "jjwt : décompression des JWE ; l'API n'accepte que des jetons signés (parseSignedClaims), aucune clé de déchiffrement. Pas de version corrigée"
+
+[[IgnoredVulns]]
+id = "GHSA-vj7f-9q44-g5xv"
+ignoreUntil = 2027-04-30
+reason = "Comparaisons non constantes dans Spring Security ; API sans état (JWT vérifié par jjwt, mots de passe BCrypt, pas de CSRF ni remember-me)"
+
+[[IgnoredVulns]]
+id = "GHSA-jvvm-h938-83p5"
+ignoreUntil = 2027-04-30
+reason = "ELRequestMatcher, non utilisé"
+
+[[IgnoredVulns]]
+id = "GHSA-96vf-qc2m-7q49"
+ignoreUntil = 2027-04-30
+reason = "Data binding sur propriétés fournies par l'utilisateur, non utilisé (corps JSON via @RequestBody)"
+
+[[IgnoredVulns]]
+id = "GHSA-53cv-4frm-9p27"
+ignoreUntil = 2027-04-30
+reason = "WebFlux sur Jetty, non utilisé (Spring MVC sur Tomcat)"
+
+[[IgnoredVulns]]
+id = "GHSA-549f-4rpc-3rw9"
+ignoreUntil = 2027-04-30
+reason = "Rendu HTML des erreurs de formulaire, non utilisé (API JSON uniquement)"
+
+[[IgnoredVulns]]
+id = "GHSA-cqhh-73qg-8434"
+ignoreUntil = 2027-04-30
+reason = "Server-Sent Events du modèle fonctionnel MVC, non utilisé"
